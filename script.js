@@ -281,46 +281,41 @@ stage.addEventListener('touchstart', event => {
   deckGesture = null;
   if (!touchDeck.matches || event.touches.length !== 1) return;
   const { clientX, clientY } = event.touches[0];
-  deckGesture = { x: clientX, y: clientY, captured: false, stepped: false };
+  deckGesture = { x: clientX, y: clientY };
 }, { passive: true });
 
 stage.addEventListener('touchmove', event => {
   if (!deckGesture || event.touches.length !== 1 || !event.cancelable) return;
   const { clientX, clientY } = event.touches[0];
-  const delta = deckGesture.y - clientY;
+  if (Math.abs(clientX - deckGesture.x) < Math.abs(clientY - deckGesture.y)) event.preventDefault();
+}, { passive: false });
+
+stage.addEventListener('touchend', event => {
+  if (!deckGesture || !touchDeck.matches) return;
+  const touch = event.changedTouches[0];
+  const delta = deckGesture.y - touch.clientY;
+  const horizontal = Math.abs(touch.clientX - deckGesture.x) > Math.abs(delta);
+  deckGesture = null;
+  if (horizontal || Math.abs(delta) < 38) return;
+
   const rect = accounts.getBoundingClientRect();
   const distance = Math.max(0, -rect.top);
   const current = boundaries.findIndex(item => distance < item.end);
-  if (!deckGesture.captured) {
-    if (!delta) return;
-    if (Math.abs(delta) <= Math.abs(clientX - deckGesture.x)
-        || rect.top > 24 || rect.bottom <= stage.clientHeight || current < 0
-        || (current === 0 && delta < 0 && distance <= 1)
-        || (current === slides.length - 1 && delta > 0
-          && distance >= boundaries[current].start + boundaries[current].entryHold + boundaries[current].travel - 1)) {
-      deckGesture = null;
-      return;
-    }
-    deckGesture.captured = true;
+  if (rect.top > 24 || rect.bottom <= stage.clientHeight || current < 0) {
+    window.scrollBy({ top: delta, behavior: 'smooth' });
+    return;
   }
-
-  // Keep the rest of a long flick from carrying over to the next account.
-  event.preventDefault();
-  if (deckGesture.stepped || Math.abs(delta) < 28 || current < 0) return;
-  deckGesture.stepped = true;
   const { start, travel, entryHold } = boundaries[current];
   const contentEnd = start + entryHold + travel;
-  let target = start;
-  if (delta > 0) {
-    // Short screens may need a swipe to reveal the bottom of a taller slide.
-    target = travel > 0 && distance < contentEnd - 1
-      ? Math.min(contentEnd, Math.max(distance, start + entryHold) + viewport.clientHeight * .75)
-      : boundaries[current + 1]?.start ?? boundaries[current].end;
-  } else if (!travel || distance <= start + entryHold + 1) {
-    target = boundaries[current - 1]?.start ?? 0;
+  let target;
+  if (delta > 0 && travel > 0 && distance < contentEnd - 1) {
+    target = Math.min(contentEnd, Math.max(distance, start + entryHold) + viewport.clientHeight * .7);
+  } else if (delta > 0) {
+    target = boundaries[current + 1]?.start ?? boundaries[current].end;
+  } else if (travel > 0 && distance > start + entryHold + 1) {
+    target = Math.max(start, distance - viewport.clientHeight * .7);
   } else {
-    target = Math.max(start, distance - viewport.clientHeight * .75);
+    target = boundaries[current - 1]?.start ?? 0;
   }
-  // Round the landing point up so fractional section positions still cross the slide boundary.
-  window.scrollTo({ top: Math.ceil(window.scrollY + rect.top + target), behavior: 'instant' });
-}, { passive: false });
+  window.scrollTo({ top: Math.ceil(window.scrollY + rect.top + target), behavior: 'smooth' });
+}, { passive: true });
