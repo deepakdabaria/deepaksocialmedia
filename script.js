@@ -210,6 +210,7 @@ const viewport = accounts.querySelector('.accounts-window');
 const accountsTitle = stage.querySelector('h2');
 const track = accounts.querySelector('.accounts-track');
 const slides = [...track.children];
+const touchDeck = matchMedia('(max-width: 850px) and (pointer: coarse)');
 let boundaries = [];
 let frame = 0;
 
@@ -232,7 +233,7 @@ function paintAccounts() {
   slides.forEach((slide, i) => {
     const { start, travel, entryHold } = boundaries[i];
     const slideOffset = Math.min(travel, Math.max(0, distance - start - entryHold));
-    slide.style.transform = slideOffset ? `translateY(${-slideOffset}px)` : '';
+    slide.style.transform = !touchDeck.matches && slideOffset ? `translateY(${-slideOffset}px)` : '';
     slide.inert = i !== current;
   });
 }
@@ -247,11 +248,11 @@ function measureAccounts() {
     - parseFloat(viewportStyle.paddingTop) - parseFloat(viewportStyle.paddingBottom);
   accounts.style.setProperty('--account-media-space', `${Math.max(0, mediaSpace)}px`);
   const space = viewport.clientHeight - parseFloat(viewportStyle.paddingTop) - parseFloat(viewportStyle.paddingBottom);
-  const step = Math.round(Math.max(200, Math.min(430, height * .52)));
+  const step = Math.round(Math.max(200, Math.min(430, height * (touchDeck.matches ? .4 : .52))));
   let end = 0;
   boundaries = slides.map(slide => {
     const start = end;
-    const travel = Math.max(0, slide.offsetHeight - space);
+    const travel = touchDeck.matches ? 0 : Math.max(0, slide.offsetHeight - space);
     // Reserve extra scroll only when a slide's content extends below the frame.
     const duration = Math.max(step, travel + 160);
     end += duration;
@@ -270,52 +271,10 @@ if ('ResizeObserver' in window) {
   window.addEventListener('resize', measureAccounts);
   window.addEventListener('load', measureAccounts);
 }
+touchDeck.addEventListener('change', measureAccounts);
 window.addEventListener('scroll', () => {
   if (!frame) frame = requestAnimationFrame(paintAccounts);
 }, { passive: true });
 
-const touchDeck = matchMedia('(max-width: 850px) and (pointer: coarse)');
 let deckGesture;
 
-stage.addEventListener('touchstart', event => {
-  deckGesture = null;
-  if (!touchDeck.matches || event.touches.length !== 1) return;
-  const { clientX, clientY } = event.touches[0];
-  deckGesture = { x: clientX, y: clientY };
-}, { passive: true });
-
-stage.addEventListener('touchmove', event => {
-  if (!deckGesture || event.touches.length !== 1 || !event.cancelable) return;
-  const { clientX, clientY } = event.touches[0];
-  if (Math.abs(clientX - deckGesture.x) < Math.abs(clientY - deckGesture.y)) event.preventDefault();
-}, { passive: false });
-
-stage.addEventListener('touchend', event => {
-  if (!deckGesture || !touchDeck.matches) return;
-  const touch = event.changedTouches[0];
-  const delta = deckGesture.y - touch.clientY;
-  const horizontal = Math.abs(touch.clientX - deckGesture.x) > Math.abs(delta);
-  deckGesture = null;
-  if (horizontal || Math.abs(delta) < 38) return;
-
-  const rect = accounts.getBoundingClientRect();
-  const distance = Math.max(0, -rect.top);
-  const current = boundaries.findIndex(item => distance < item.end);
-  if (rect.top > 24 || rect.bottom <= stage.clientHeight || current < 0) {
-    window.scrollBy({ top: delta, behavior: 'smooth' });
-    return;
-  }
-  const { start, travel, entryHold } = boundaries[current];
-  const contentEnd = start + entryHold + travel;
-  let target;
-  if (delta > 0 && travel > 0 && distance < contentEnd - 1) {
-    target = Math.min(contentEnd, Math.max(distance, start + entryHold) + viewport.clientHeight * .7);
-  } else if (delta > 0) {
-    target = boundaries[current + 1]?.start ?? boundaries[current].end;
-  } else if (travel > 0 && distance > start + entryHold + 1) {
-    target = Math.max(start, distance - viewport.clientHeight * .7);
-  } else {
-    target = boundaries[current - 1]?.start ?? 0;
-  }
-  window.scrollTo({ top: Math.ceil(window.scrollY + rect.top + target), behavior: 'smooth' });
-}, { passive: true });
